@@ -13,6 +13,9 @@ enum SelfTest {
             snapshot(to: path, state: state)
             return
         }
+        if ProcessInfo.processInfo.environment["SETLIST_SELFTEST"] == "5" {
+            videoOutput(state: state); return
+        }
         if ProcessInfo.processInfo.environment["SETLIST_SELFTEST"] == "4" {
             video(state: state); return
         }
@@ -298,6 +301,57 @@ enum SelfTest {
                         let path = t.path
                         state.removeTrack(t.id, from: pl.id)
                         print("VID removed clip-pcm; extracted file still exists=\(FileManager.default.fileExists(atPath: path))"); fflush(stdout) } }),
+            (0.3, { NSApp.terminate(nil) }),
+        ]
+        var t = 0.0
+        for (d, f) in steps { t += d; DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: f) }
+    }
+
+    /// SETLIST_SELFTEST=5 (with SETLIST_VIDEO_HEADLESS=1, SETLIST_VIDEO_DIR holding
+    /// v1.mp4, tone.wav, v2.mp4): video follows audio through play, pause, seek,
+    /// fade-to-black, audio-only tracks and a gapless hand-off.
+    static func videoOutput(state: AppState) {
+        let dir = ProcessInfo.processInfo.environment["SETLIST_VIDEO_DIR"] ?? "/tmp"
+        func track(_ title: String) -> Track? { state.selected?.tracks.first { $0.title == title } }
+        func title(_ id: UUID?) -> String { id.flatMap { i in state.selected?.tracks.first { $0.id == i }?.title } ?? "black" }
+        func report(_ label: String) {
+            let v = state.video.debugState
+            let a = state.audio.audibleState()
+            // Playing: the output's own clock-aligned measurement; paused: frame vs held position.
+            let drift = (a?.hostTime != nil ? state.video.drift : a.map { v.time - $0.time } ?? 0) * 1000
+            print(String(format: "VOUT %@ | audio=%@ %.2f playing=%@ | video=%@ %.2f rate=%.3f opacity=%.2f | drift=%+.1f ms",
+                         label, a?.track.title ?? "-", a?.time ?? 0, "\(state.audio.isPlaying)",
+                         title(v.trackID), v.time, v.rate, v.opacity, v.trackID == nil ? 0 : drift))
+            fflush(stdout)
+        }
+        var steps: [(Double, () -> Void)] = [
+            (0.8, { state.addPlaylist()
+                    state.addTracks(["v1.mp4", "tone.wav", "v2.mp4"].map { URL(fileURLWithPath: dir + "/" + $0) })
+                    state.updateSelected { $0.videoOutputEnabled = true; $0.fadeOutSeconds = 1 } }),
+            (3.0, { report("idle (expect black)")
+                    if let t = track("v1") { state.playTrack(t.id, inPlaylist: state.selectedPlaylistID!) } }),
+        ]
+        for i in 1...8 { steps.append((0.5, { report("playing v1 #\(i)") })) }
+        steps += [
+            (0.0, { state.audio.pause() }),
+            (0.5, { report("paused") }),
+            (0.0, { state.seek(to: 12) }),
+            (0.6, { report("seeked to 12 while paused") }),
+            (0.0, { state.audio.resume() }),
+            (1.0, { report("resumed") }),
+            (1.0, { report("resumed +1s") }),
+            (0.0, { state.fadeOutThenCue(seconds: 1) }),
+            (0.5, { report("mid fade (expect opacity ~0.5)") }),
+            (1.0, { report("after fade (expect black)") }),
+            (0.0, { if let t = track("tone") { state.playTrack(t.id, inPlaylist: state.selectedPlaylistID!) } }),
+            (1.0, { report("audio-only track (expect black)") }),
+            (0.0, { state.updateSelected { $0.continueMode = .gapless }
+                    if let t = track("tone"), let d = Optional(t.duration) { state.seek(to: d - 1.5) } }),
+        ]
+        for i in 1...6 { steps.append((0.5, { report("gapless into v2 #\(i)") })) }
+        steps += [
+            (0.0, { state.updateSelected { $0.videoOutputEnabled = false } }),
+            (0.5, { report("output disabled (expect black)") }),
             (0.3, { NSApp.terminate(nil) }),
         ]
         var t = 0.0

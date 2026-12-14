@@ -533,6 +533,25 @@ struct UtilityIcons: View {
                     .pickerStyle(.inline)
                     .labelsHidden()
                 }
+                Section("Video") {
+                    Toggle("Play videos on a second screen", isOn: Binding(
+                        get: { playlist.videoOutputEnabled },
+                        set: { v in state.updateSelected { $0.videoOutputEnabled = v } }))
+                    if playlist.videoOutputEnabled {
+                        let screens = VideoOutput.availableScreens()
+                        Picker("Screen", selection: Binding(
+                            get: { playlist.videoScreenName ?? "" },
+                            set: { v in state.updateSelected { $0.videoScreenName = v.isEmpty ? nil : v } })) {
+                            Text("Any other display").tag("")
+                            ForEach(screens) { Text($0.name).tag($0.name) }
+                            if let name = playlist.videoScreenName, !screens.contains(where: { $0.name == name }) {
+                                Text("\(name) (not connected)").tag(name)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                    }
+                }
                 Divider()
                 Button("Find Missing Files…") { state.findMissingFiles() }
                 Button("Import Playlist…") { state.importPlaylists() }
@@ -641,6 +660,7 @@ struct Header: View {
         case .crossfade: parts.append("crossfade \(Int(playlist.crossfadeSeconds)) s")
         }
         if let dev = playlist.outputDeviceName, playlist.outputDeviceUID != nil { parts.append("→ \(dev)") }
+        if playlist.videoOutputEnabled { parts.append("video → \(playlist.videoScreenName ?? "second screen")") }
         return parts.joined(separator: "  ·  ")
     }
 

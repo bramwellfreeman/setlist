@@ -8,15 +8,18 @@ cd "$(dirname "$0")"
 
 MODE="${1:-release}"
 APP="dist/Setlist.app"
+# Build products somewhere else with SETLIST_BUILD_DIR=… (needed when the repo
+# lives in a synced folder like Google Drive, which breaks .build's symlinks/bundles).
+SP=(--scratch-path "${SETLIST_BUILD_DIR:-.build}")
 
 if [ "$MODE" = "debug" ]; then
   echo "==> swift build -c debug"
-  swift build -c debug
-  BIN=".build/debug/Setlist"
+  swift build "${SP[@]}" -c debug
+  BIN="$(swift build "${SP[@]}" -c debug --show-bin-path)/Setlist"   # .build/debug symlink breaks under Google Drive
 else
   echo "==> swift build -c release (arm64 + x86_64)"
-  swift build -c release --arch arm64 --arch x86_64
-  BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/Setlist"
+  swift build "${SP[@]}" -c release --arch arm64 --arch x86_64
+  BIN="$(swift build "${SP[@]}" -c release --arch arm64 --arch x86_64 --show-bin-path)/Setlist"
 fi
 
 echo "==> assembling $APP"

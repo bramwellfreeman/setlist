@@ -84,6 +84,9 @@ struct Playlist: Identifiable, Codable, Hashable {
     var crossfadeSeconds: Double = 4
     var outputDeviceUID: String? = nil   // nil = system default output
     var outputDeviceName: String? = nil  // remembered for display if unplugged
+    /// Show video tracks full-screen on a second display (black between them).
+    var videoOutputEnabled: Bool = false
+    var videoScreenName: String? = nil   // nil = first display other than Setlist's
     var parentID: UUID? = nil            // set for a sub-playlist
     var collapsed: Bool = false          // sidebar: hide this playlist's sub-playlists
 
@@ -108,6 +111,8 @@ struct Playlist: Identifiable, Codable, Hashable {
         crossfadeSeconds = try c.decodeIfPresent(Double.self, forKey: .crossfadeSeconds) ?? 4
         outputDeviceUID = try c.decodeIfPresent(String.self, forKey: .outputDeviceUID)
         outputDeviceName = try c.decodeIfPresent(String.self, forKey: .outputDeviceName)
+        videoOutputEnabled = try c.decodeIfPresent(Bool.self, forKey: .videoOutputEnabled) ?? false
+        videoScreenName = try c.decodeIfPresent(String.self, forKey: .videoScreenName)
         parentID = try c.decodeIfPresent(UUID.self, forKey: .parentID)
         collapsed = try c.decodeIfPresent(Bool.self, forKey: .collapsed) ?? false
     }

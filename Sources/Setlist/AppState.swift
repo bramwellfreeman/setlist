@@ -24,6 +24,7 @@ final class AppState: ObservableObject {
     }
 
     let audio = AudioController()
+    lazy var video = VideoOutput(audio: audio)
     private var cancellables = Set<AnyCancellable>()
     private var handoffFrom: UUID?           // track we've already started the next one from
     private var sleepAssertion: IOPMAssertionID = 0
@@ -45,6 +46,11 @@ final class AppState: ObservableObject {
         // refresh when playback state changes.
         audio.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        // Video output follows the playlist that's live (or, when nothing is
+        // loaded, the one being viewed).
+        Publishers.CombineLatest4($playlists, $selectedPlaylistID, $playingPlaylistID, audio.$currentTrackID)
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.updateVideoOutput() } }
             .store(in: &cancellables)
     }
 
@@ -580,6 +586,25 @@ final class AppState: ObservableObject {
         updateSelected { $0.outputDeviceUID = dev?.uid; $0.outputDeviceName = dev?.name }
         if playingPlaylistID == selectedPlaylistID, let pl = selected {
             audio.setOutputDevice(uid: resolvedDeviceUID(pl))
+        }
+    }
+
+    /// The playlist whose video setting is in charge: the live one while a
+    /// track is loaded, else the one being viewed.
+    private var videoPlaylist: Playlist? {
+        if audio.currentTrackID != nil, let i = playingIndex { return playlists[i] }
+        return selected
+    }
+
+    private var lastVideoProblem: String?
+
+    func updateVideoOutput() {
+        let pl = videoPlaylist
+        let problem = video.configure(enabled: pl?.videoOutputEnabled ?? false,
+                                      screenName: pl?.videoScreenName)
+        if problem != lastVideoProblem {
+            if let problem { status = problem } else if status == lastVideoProblem { status = "" }
+            lastVideoProblem = problem
         }
     }
 

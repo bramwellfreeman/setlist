@@ -241,6 +241,7 @@ final class AudioController: ObservableObject {
     func pause() {
         guard isPlaying else { return }
         cancelFades(finishing: true)      // settle any crossfade onto the new track
+        tick()                            // capture the exact position we stop at
         cur.player.pause()
         isPlaying = false
         stopTimer()
@@ -290,6 +291,29 @@ final class AudioController: ObservableObject {
     func setGain(db: Double) {
         cur.gainDB = db
         cur.eq.globalGain = clampGain(db)
+    }
+
+    /// What's actually being heard, from the render clock (not the 10 Hz
+    /// `currentTime`): the track, its absolute file position at `hostTime`
+    /// (output latency included, so it's when the sample reaches the speakers),
+    /// and the deck's fade level. While paused/cued, `hostTime` is nil and `time`
+    /// is the held position. During a gapless hand-off the new deck is active
+    /// but not yet sounding, so the outgoing deck is reported until it is.
+    func audibleState() -> (track: Track, time: Double, hostTime: UInt64?, volume: Float)? {
+        let latency = engine.outputNode.presentationLatency
+        for d in [cur, other] {
+            guard let t = d.track else { continue }
+            guard d.player.isPlaying, let nodeTime = d.player.lastRenderTime, nodeTime.isHostTimeValid,
+                  let pt = d.player.playerTime(forNodeTime: nodeTime) else {
+                if d === cur { return (t, currentTime, nil, d.sub.outputVolume) }   // paused / cued
+                continue
+            }
+            if pt.sampleTime < 0 { continue }                  // scheduled, not started yet
+            let pos = Double(d.startFrame) / d.fs + Double(pt.sampleTime) / pt.sampleRate
+            let heardAt = nodeTime.hostTime + AVAudioTime.hostTime(forSeconds: max(0, latency))
+            return (t, pos, heardAt, d.sub.outputVolume)
+        }
+        return nil
     }
 
     // MARK: - Output device
